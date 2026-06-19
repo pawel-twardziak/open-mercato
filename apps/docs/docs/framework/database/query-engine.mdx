@@ -150,3 +150,9 @@ const user = await findOneWithDecryption(em, User, { id: userId }, undefined, {
 ```
 
 These helpers no-op when encryption is disabled but ensure encrypted relations that lack explicit scopes are decrypted safely. Prefer them over raw `em.find` / `em.findOne` for direct reads.
+
+## Sorting encrypted columns
+
+A column stored encrypted at rest holds ciphertext, so a SQL `ORDER BY` on it would order rows by ciphertext (effectively insertion order). When a `sort` field is encrypted for the active scope, both engines switch to a *plaintext sort*: they skip the SQL `ORDER BY`/`LIMIT`, fetch the matching rows, decrypt each row with its own `tenant_id`/`organization_id`, sort in memory, and only then paginate.
+
+Detection is **scope-aware**. With a single `organizationId`, the engine asks the encryption service whether the field is encrypted for that org. In the **"All organizations"** scope (`organizationId` absent, `organizationIds` an array or `null`), it resolves the union of encrypted fields across the orgs in scope — or across the whole tenant when the scope is unrestricted — so per-organization encryption maps are still recognized and the in-memory sort engages (issue #3342). Because the plaintext-sort path loads all matching rows before paginating, prefer narrowing filters when sorting encrypted columns over large all-organizations result sets.

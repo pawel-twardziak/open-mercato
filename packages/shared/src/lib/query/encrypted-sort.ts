@@ -7,6 +7,11 @@ export type QueryEncryptionService = {
     tenantId?: string | null,
     organizationId?: string | null,
   ) => Promise<readonly string[]>
+  getEncryptedFieldNamesForScope?: (
+    entityId: EntityId,
+    tenantId?: string | null,
+    organizationIds?: readonly string[] | null,
+  ) => Promise<readonly string[]>
   isEnabled?: () => boolean
 }
 
@@ -24,16 +29,43 @@ export function fieldNameCandidates(field: string): string[] {
   return Array.from(new Set(candidates))
 }
 
+async function resolveScopedEncryptedFieldNames(
+  service: QueryEncryptionService,
+  entity: EntityId,
+  tenantId: string | null,
+  organizationId: string | null,
+  organizationIds: readonly string[] | null,
+): Promise<readonly string[]> {
+  if (organizationId) {
+    return service.getEncryptedFieldNames
+      ? service.getEncryptedFieldNames(entity, tenantId, organizationId)
+      : []
+  }
+  if (service.getEncryptedFieldNamesForScope) {
+    return service.getEncryptedFieldNamesForScope(entity, tenantId, organizationIds)
+  }
+  return service.getEncryptedFieldNames
+    ? service.getEncryptedFieldNames(entity, tenantId, null)
+    : []
+}
+
 export async function resolveEncryptedSortFields(
   service: QueryEncryptionService | null | undefined,
   entity: EntityId,
   sortFields: readonly string[],
   tenantId?: string | null,
   organizationId?: string | null,
+  organizationIds?: readonly string[] | null,
 ): Promise<Set<string>> {
-  if (!service?.getEncryptedFieldNames) return new Set()
+  if (!service) return new Set()
   if (service.isEnabled && !service.isEnabled()) return new Set()
-  const encrypted = await service.getEncryptedFieldNames(entity, tenantId ?? null, organizationId ?? null)
+  const encrypted = await resolveScopedEncryptedFieldNames(
+    service,
+    entity,
+    tenantId ?? null,
+    organizationId ?? null,
+    organizationIds ?? null,
+  )
   const encryptedCandidates = new Set<string>()
   for (const field of encrypted) {
     for (const candidate of fieldNameCandidates(field)) encryptedCandidates.add(candidate)

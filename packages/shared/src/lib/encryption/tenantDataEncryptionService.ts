@@ -292,6 +292,52 @@ export class TenantDataEncryptionService {
       .filter((field): field is string => typeof field === 'string' && field.trim().length > 0)
   }
 
+  async getEncryptedFieldNamesForScope(
+    entityId: string,
+    tenantId: string | null | undefined,
+    organizationIds?: readonly string[] | null
+  ): Promise<string[]> {
+    if (!this.isEnabled()) return []
+    const conn: any = (this.em as any)?.getConnection?.()
+    if (!conn || typeof conn.execute !== 'function') return []
+    const normalizedTenantId = tenantId ?? null
+    const scopedOrgIds = Array.isArray(organizationIds)
+      ? organizationIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : null
+    const params: unknown[] = [entityId]
+    let scopeClause: string
+    if (scopedOrgIds && scopedOrgIds.length > 0) {
+      const placeholders = scopedOrgIds.map(() => '?').join(', ')
+      scopeClause = `(tenant_id is not distinct from ? and (organization_id in (${placeholders}) or organization_id is null))`
+      params.push(normalizedTenantId, ...scopedOrgIds)
+    } else {
+      scopeClause = `(tenant_id is not distinct from ?)`
+      params.push(normalizedTenantId)
+    }
+    const sql = `
+      select fields_json
+      from encryption_maps
+      where entity_id = ?
+        and (${scopeClause} or (tenant_id is null and organization_id is null))
+        and is_active = true
+        and deleted_at is null
+    `
+    const rows = await conn.execute(sql, params)
+    const names = new Set<string>()
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const fields = Array.isArray(row.fields_json)
+        ? row.fields_json
+        : Array.isArray(row.fieldsJson)
+          ? row.fieldsJson
+          : []
+      for (const rule of fields as EncryptedFieldRule[]) {
+        const field = rule?.field
+        if (typeof field === 'string' && field.trim().length > 0) names.add(field)
+      }
+    }
+    return Array.from(names)
+  }
+
   private encryptFields(
     obj: Record<string, unknown>,
     fields: EncryptedFieldRule[],

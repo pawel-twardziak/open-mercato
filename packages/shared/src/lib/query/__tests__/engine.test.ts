@@ -682,4 +682,64 @@ describe('BasicQueryEngine (Kysely)', () => {
     expect(baseCall._ops.limits).toBe(10)
     expect(baseCall._ops.offsets).toBe(10)
   })
+
+  test('sorts encrypted base fields in the "All organizations" scope (issue #3342)', async () => {
+    const fakeDb = createFakeKysely({
+      customer_entities: [
+        { id: '3', tenant_id: 't1', organization_id: 'org2', display_name: 'cipher-c' },
+        { id: '1', tenant_id: 't1', organization_id: 'org1', display_name: 'cipher-a' },
+        { id: '5', tenant_id: 't1', organization_id: 'org2', display_name: 'cipher-e' },
+        { id: '2', tenant_id: 't1', organization_id: 'org1', display_name: 'cipher-b' },
+        { id: '4', tenant_id: 't1', organization_id: 'org2', display_name: 'cipher-d' },
+      ],
+      'information_schema.columns': [
+        { table_name: 'customer_entities', column_name: 'id' },
+        { table_name: 'customer_entities', column_name: 'tenant_id' },
+        { table_name: 'customer_entities', column_name: 'organization_id' },
+        { table_name: 'customer_entities', column_name: 'deleted_at' },
+        { table_name: 'customer_entities', column_name: 'display_name' },
+      ],
+    })
+    const namesById: Record<string, string> = {
+      '1': 'Alice',
+      '2': 'Bob',
+      '3': 'Charlie',
+      '4': 'Dave',
+      '5': 'Eve',
+    }
+    const engine = new BasicQueryEngine(
+      {} as any,
+      () => fakeDb as any,
+      () => ({
+        isEnabled: () => true,
+        // Mimics per-organization encryption maps: a null organizationId (all-orgs
+        // scope) matches no map, so only the scope lookup recognizes the field.
+        getEncryptedFieldNames: async (_entityId: any, _tenantId: any, organizationId: any) =>
+          organizationId ? ['display_name'] : [],
+        getEncryptedFieldNamesForScope: async () => ['display_name'],
+        decryptEntityPayload: async (_entityId: any, payload: any) => ({
+          display_name: namesById[String(payload.id)],
+        }),
+      }),
+    )
+
+    const result = await engine.query('customers:customer_entity', {
+      tenantId: 't1',
+      organizationIds: null,
+      fields: ['id', 'display_name'],
+      sort: [{ field: 'display_name', dir: SortDir.Desc }],
+      page: { page: 1, pageSize: 10 },
+    })
+
+    expect(result.items.map((item: any) => item.display_name)).toEqual([
+      'Eve',
+      'Dave',
+      'Charlie',
+      'Bob',
+      'Alice',
+    ])
+    const baseCall = fakeDb._calls.find((call: any) => call._ops.table === 'customer_entities')
+    expect(baseCall._ops.orderBys).toEqual([])
+    expect(baseCall._ops.limits).toBe(0)
+  })
 })

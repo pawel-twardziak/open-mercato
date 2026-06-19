@@ -30,6 +30,7 @@ const entityTableCache = new Map<string, string>()
 type EncryptionResolver = () => {
   decryptEntityPayload?: (entityId: EntityId, payload: Record<string, unknown>, tenantId?: string | null, organizationId?: string | null) => Promise<Record<string, unknown>>
   getEncryptedFieldNames?: (entityId: EntityId, tenantId?: string | null, organizationId?: string | null) => Promise<readonly string[]>
+  getEncryptedFieldNamesForScope?: (entityId: EntityId, tenantId?: string | null, organizationIds?: readonly string[] | null) => Promise<readonly string[]>
   isEnabled?: () => boolean
 } | null
 
@@ -532,6 +533,7 @@ export class BasicQueryEngine implements QueryEngine {
       resolvedSorts.filter((sort) => !sort.field.startsWith('cf:')).map((sort) => sort.field),
       opts.tenantId ?? null,
       fallbackOrgId,
+      opts.organizationIds ?? null,
     )
     const requiresPlaintextSort = encryptedSortFields.size > 0
 
